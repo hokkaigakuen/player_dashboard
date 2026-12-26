@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HGU-Lab | 選手統合データ</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+<style>
+:root{--navy:#102b50;--blue:#2468b4;--bg:#f3f6fb;--line:#dbe4ef;--ink:#1d2c40;--muted:#6d7d91}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",sans-serif}
+header{background:linear-gradient(120deg,#102b50,#24578e);color:white;padding:24px clamp(16px,4vw,40px)}.brand{font-size:11px;letter-spacing:2px;opacity:.8;font-weight:bold}h1{margin:9px 0 4px;font-size:clamp(23px,4vw,32px)}header p{margin:0;color:#d8e6f8;font-size:13px}
+main{max-width:1250px;margin:auto;padding:20px clamp(12px,3vw,28px)}.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px;margin-bottom:15px;box-shadow:0 3px 12px #102b5008}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}button,input{font:inherit}button{border:0;border-radius:9px;background:var(--blue);color:white;padding:10px 14px;font-weight:700;cursor:pointer}.secondary{background:#edf3fa;color:var(--navy)}input{border:1px solid var(--line);border-radius:9px;padding:12px;width:100%;font-size:15px;color:var(--ink)}
+.auth{font-size:13px;color:var(--muted)}.searchbox{position:relative;max-width:620px;width:100%}.suggestions{display:none;position:absolute;top:calc(100% + 5px);left:0;right:0;z-index:20;max-height:260px;overflow:auto;background:white;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 25px #102b5020}.suggestions button{display:block;width:100%;text-align:left;border-radius:0;background:white;color:var(--ink);border-bottom:1px solid #edf1f6}.suggestions button:hover{background:#edf4fc}
+.hero{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.playername{font-size:24px;font-weight:800;color:var(--navy)}.muted{color:var(--muted);font-size:12px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.kpi{background:#f7faff;border:1px solid var(--line);border-radius:11px;padding:13px}.kpi label{display:block;font-size:11px;color:var(--muted)}.kpi b{display:block;font-size:21px;color:var(--navy);margin-top:5px}
+.tabs{display:flex;gap:7px;overflow-x:auto;padding:3px 0 10px}.tab{white-space:nowrap;background:#eaf0f8;color:var(--navy)}.tab.active{background:var(--navy);color:white}.tabcontent{display:none}.tabcontent.active{display:block}.sectiontitle{font-size:16px;color:var(--navy);margin:0 0 12px}.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th{background:#edf3fa;color:var(--navy);text-align:left}td,th{padding:10px 12px;border-bottom:1px solid #edf1f6}.empty{padding:25px;text-align:center;color:var(--muted);font-size:13px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.data-card{border:1px solid var(--line);border-radius:10px;padding:12px}.data-card b{color:var(--navy)}.data-card p{margin:6px 0;font-size:13px}.status{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:13px}.playername{font-size:21px}}
+</style></head><body>
+<header><div class="brand">HGU BASEBALL LAB</div><h1>選手統合データ</h1><p>選手を検索して、5つのデータページの情報をまとめて確認</p></header>
+<main>
+<section class="panel"><div class="toolbar"><span id="authStatus" class="auth">ログイン状態を確認中…</span><span style="flex:1"></span><button id="loginBtn" style="display:none">Googleでログイン</button><button id="logoutBtn" class="secondary" style="display:none">ログアウト</button></div><div id="notice" class="status">ログインしたユーザーのみ閲覧できます。</div></section>
+<div id="app" style="display:none">
+<section class="panel"><h2 class="sectiontitle">選手検索</h2><div class="searchbox"><input id="playerSearch" autocomplete="off" placeholder="選手名を入力（例：山田）"><div id="suggestions" class="suggestions"></div></div><div class="status">名前の一部を入力すると候補が表示されます。候補を選択すると各ページのデータを読み込みます。</div></section>
+<div id="dashboard" style="display:none">
+<section class="panel"><div class="hero"><div><div class="muted">選択中の選手</div><div id="selectedName" class="playername"></div><div id="selectedMeta" class="muted"></div></div><button id="clearBtn" class="secondary">選択解除</button></div></section>
+<section class="kpis" id="overviewCards"></section>
+<section class="panel"><div class="tabs" id="tabs">
+<button class="tab active" data-tab="summary">概要</button><button class="tab" data-tab="games">成績・映像</button><button class="tab" data-tab="performance">パフォーマンス</button><button class="tab" data-tab="physical">フィジカル</button><button class="tab" data-tab="individual">個人データ</button><button class="tab" data-tab="library">データライブラリー</button></div>
+<div id="tab-summary" class="tabcontent active"></div><div id="tab-games" class="tabcontent"></div><div id="tab-performance" class="tabcontent"></div><div id="tab-physical" class="tabcontent"></div><div id="tab-individual" class="tabcontent"></div><div id="tab-library" class="tabcontent"></div>
+</section></div></div>
+</main><footer>HGU BASEBALL LAB • Player Dashboard</footer>
+<script>
+const firebaseConfig={apiKey:"AIzaSyDvIAyFiOLfScIu8-NPQSevfpw1BJw7hA",authDomain:"hug-baseball-data.firebaseapp.com",projectId:"hug-baseball-data",storageBucket:"hug-baseball-data.firebasestorage.app",messagingSenderId:"28963444862",appId:"1:28963444862:web:549f3e75ff84843a81202f",measurementId:"G-X0JC6MMM2E"};
+firebase.initializeApp(firebaseConfig);const auth=firebase.auth(),db=firebase.firestore(),ANALYST='hokkaigakuenbaseball@gmail.com';const $=id=>document.getElementById(id);
+let source={games:[],performance:[],physical:[],individual:[],library:[]},players=[],selected='',loadErrors=[];
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setNotice(t){$('notice').textContent=t}
+function playerNameFromPerformance(r){return String(r.personName||r.playerName||r.player||r.values?.選手名||r.values?.氏名||r.values?.名前||'').trim()}
+function unique(a){return [...new Set(a.map(x=>String(x||'').trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y,'ja'))}
+async function safeGet(name){try{return (await db.collection(name).get()).docs.map(d=>({id:d.id,...d.data()}))}catch(e){loadErrors.push(name+'：'+e.message);return []}}
+async function loadAll(){
+ loadErrors=[];
+ const results=await Promise.all([
+  safeGet('games'),safeGet('performanceRecords'),safeGet('physicalMeasurements'),safeGet('individualPageItems'),safeGet('analystLibrary')
+ ]);
+ [source.games,source.performance,source.physical,source.individual,source.library]=results;
+ const names=[];
+ source.games.forEach(g=>{(Array.isArray(g.batters)?g.batters:[]).forEach(x=>names.push(x.name||x.player||x.打者));(Array.isArray(g.pitchers)?g.pitchers:[]).forEach(x=>names.push(x.name||x.player||x.投手))});
+ source.performance.forEach(r=>names.push(playerNameFromPerformance(r)));
+ source.physical.forEach(r=>names.push(r.player));
+ source.individual.forEach(r=>names.push(r.player));
+ players=unique(names);
+ setNotice('データを読み込みました。'+(loadErrors.length?' 一部のデータを取得できませんでした：'+loadErrors.join(' / '):''));
+}
+function openSuggestions(){
+ const q=$('playerSearch').value.trim().toLocaleLowerCase('ja'),host=$('suggestions');
+ if(!q){host.style.display='none';return}
+ const matches=players.filter(n=>n.toLocaleLowerCase('ja').includes(q)).sort((a,b)=>(a.toLocaleLowerCase('ja').startsWith(q)?0:1)-(b.toLocaleLowerCase('ja').startsWith(q)?0:1)||a.localeCompare(b,'ja')).slice(0,20);
+ host.innerHTML=matches.length?matches.map(n=>`<button type="button" data-name="${esc(n)}">${esc(n)}</button>`).join(''):'<div class="empty">該当する選手が見つかりません</div>';host.style.display='block';
+}
+$('playerSearch').addEventListener('input',openSuggestions);
+$('suggestions').addEventListener('click',e=>{const b=e.target.closest('[data-name]');if(b)selectPlayer(b.dataset.name)});
+function selectPlayer(n){selected=n;$('playerSearch').value=n;$('suggestions').style.display='none';renderDashboard()}
+$('clearBtn').onclick=()=>{selected='';$('playerSearch').value='';$('dashboard').style.display='none';$('playerSearch').focus()};
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tabcontent').forEach(x=>x.classList.toggle('active',x.id==='tab-'+b.dataset.tab))});
+function table(rows,cols){if(!rows.length)return '<div class="empty">この選手のデータはありません。</div>';return '<div class="tablewrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c[1])+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(c[2]?c[2](r):r[c[0]])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+function card(title,body,sub=''){return `<div class="data-card"><b>${esc(title)}</b><p>${body}</p>${sub?`<div class="muted">${esc(sub)}</div>`:''}</div>`}
+function renderDashboard(){
+ $('dashboard').style.display='block';$('selectedName').textContent=selected;$('selectedMeta').textContent='5つのデータ領域から該当情報を表示';
+ const games=source.games.filter(g=>(g.batters||[]).some(x=>(x.name||x.player||x.打者)===selected)||(g.pitchers||[]).some(x=>(x.name||x.player||x.投手)===selected));
+ const phys=source.physical.filter(r=>r.player===selected);
+ const perf=source.performance.filter(r=>playerNameFromPerformance(r)===selected);
+ const indiv=source.individual.filter(r=>r.player===selected);
+ const lib=source.library.filter(r=>[r.title,r.desc,r.author,r.fileName].join(' ').toLocaleLowerCase('ja').includes(selected.toLocaleLowerCase('ja')));
+ $('overviewCards').innerHTML=[card('成績・映像',games.length+'試合','登録試合から該当選手を抽出'),card('パフォーマンス',perf.length+'件','Rapsodo・Blast等'),card('フィジカル',phys.length+'件','測定記録'),card('個人データ',indiv.length+'件','プロフィール・資料')].join('');
+ $('tab-summary').innerHTML='<h3 class="sectiontitle">データ登録状況</h3><div class="cards">'+card('成績・映像',games.length+'試合')+card('パフォーマンス',perf.length+'件')+card('フィジカル',phys.length+'件')+card('個人データ',indiv.length+'件')+card('ライブラリー関連資料',lib.length+'件','資料名・説明文などに選手名が含まれるもの')+'</div><p class="status">各項目のタブから詳細を確認できます。データがない場合は「この選手のデータはありません」と表示します。</p>';
+ const batting=[],pitching=[];
+ games.forEach(g=>{(g.batters||[]).filter(x=>(x.name||x.player||x.打者)===selected).forEach(x=>batting.push({...x,date:g.date,opponent:g.opponent,competition:g.competition}));(g.pitchers||[]).filter(x=>(x.name||x.player||x.投手)===selected).forEach(x=>pitching.push({...x,date:g.date,opponent:g.opponent,competition:g.competition}))});
+ $('tab-games').innerHTML='<h3 class="sectiontitle">打者成績</h3>'+table(batting,[['date','日付'],['opponent','対戦相手'],['ab','打数'],['h','安打'],['hr','本塁打'],['rbi','打点'],['bb','四球'],['so','三振']])+'<h3 class="sectiontitle" style="margin-top:20px">投手成績</h3>'+table(pitching,[['date','日付'],['opponent','対戦相手'],['ip','投球回'],['h','被安打'],['so','奪三振'],['bb','四球'],['er','自責点']])+'<p class="status">※成績データの項目名は既存データの構造に依存します。映像URLが登録されている場合は元の成績・映像ページから確認してください。</p>';
+ const perfRows=perf.map(r=>({kind:r.kind,source:r.sourceFile,person:r.personName,count:Object.keys(r.values||{}).length,values:JSON.stringify(r.values||{})}));
+ $('tab-performance').innerHTML='<h3 class="sectiontitle">パフォーマンスデータ</h3>'+table(perfRows,[['kind','種別'],['source','ファイル'],['count','項目数'],['values','記録内容']]);
+ $('tab-physical').innerHTML='<h3 class="sectiontitle">フィジカル測定一覧</h3>'+table(phys.sort((a,b)=>String(b.date).localeCompare(String(a.date))),[['date','測定日'],['metric','項目'],['value','数値'],['unit','単位'],['sheet','シート']]);
+ $('tab-individual').innerHTML='<h3 class="sectiontitle">個人データ・資料</h3><div class="cards">'+(indiv.length?indiv.map(r=>card(r.title||r.type||'資料',esc(r.position||'')+' '+esc(r.type||''),r.title||r.player)).join(''):'<div class="empty">この選手のデータはありません。</div>')+'</div>';
+ $('tab-library').innerHTML='<h3 class="sectiontitle">データライブラリー</h3><p class="status">ライブラリーには選手名との紐付け項目がないため、現時点ではタイトル・説明・投稿者・ファイル名に選手名が含まれる資料を表示します。</p><div class="cards">'+(lib.length?lib.map(r=>card(r.title||'資料',esc(r.category||'')+' '+esc(r.type||''),r.desc||r.fileName||'')).join(''):'<div class="empty">選手名に関連する資料はありません。</div>')+'</div>';
+}
+$('loginBtn').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>setNotice('ログインエラー：'+e.message));
+$('logoutBtn').onclick=()=>auth.signOut();
+auth.onAuthStateChanged(async user=>{
+ $('app').style.display='none';$('dashboard').style.display='none';$('authStatus').textContent=user?'ログイン中：'+user.email:'ログインが必要です';$('loginBtn').style.display=user?'none':'inline-block';$('logoutBtn').style.display=user?'inline-block':'none';
+ if(!user){setNotice('Googleアカウントでログインしてください。');return}
+ const analyst=(user.email||'').toLowerCase()===ANALYST&&user.emailVerified===true;
+ try{if(!analyst){const a=await db.collection('approvedUsers').doc(user.uid).get(),d=a.data();if(!a.exists||d?.approved!==true||d?.uid!==user.uid||d?.email!==user.email||d?.role!=='player'){setNotice('このアカウントは未承認です。');return}}
+ $('app').style.display='block';setNotice('5つのデータ領域を読み込んでいます…');await loadAll();
+ }catch(e){setNotice('認証・データ取得エラー：'+e.message)}
+});
+</script></body></html>
